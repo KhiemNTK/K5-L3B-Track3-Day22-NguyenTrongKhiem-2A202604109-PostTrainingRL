@@ -1,5 +1,13 @@
 """Scalar exercises for grouped policy objectives."""
 
+from itertools import chain
+from math import isfinite
+from statistics import mean, stdev
+
+
+def _is_finite_number(value) -> bool:
+    return type(value) is int or (type(value) is float and isfinite(value))
+
 
 def group_advantages(rewards: list[float], G: int, scale: str = "group",
                      eps: float = 1e-4) -> tuple[list[float], float]:
@@ -26,7 +34,29 @@ def group_advantages(rewards: list[float], G: int, scale: str = "group",
     #        mẫu số: group -> std_g + eps, batch -> batch_std + eps, none -> 1
     #        advantage_i = (r_i - mean_g) / mẫu số   (mẫu số = 0 -> 0)
     # 4. return (advantages, số nhóm zero-std / số nhóm)
-    raise NotImplementedError("TODO CP2: group_advantages")
+    # TODO CP2: group_advantages
+    if (not isinstance(rewards, list) or type(G) is not int or G < 1 or len(rewards) % G
+            or scale not in ("group", "batch", "none")
+            or not _is_finite_number(eps) or eps < 0
+            or not all(_is_finite_number(reward) for reward in rewards)):
+        raise ValueError("rewards, G, scale hoặc eps ngoài miền")
+    if not rewards:
+        return [], 0.0
+
+    batch_std = (stdev(rewards) if len(rewards) > 1 else 0.0) if scale == "batch" else None
+    advantages = []
+    zero_std = 0
+    for start in range(0, len(rewards), G):
+        group = rewards[start:start + G]
+        group_mean = mean(group)
+        std = batch_std if batch_std is not None else (stdev(group) if G > 1 else 0.0)
+        zero_std += std <= 1e-8
+        denominator = 1.0 if scale == "none" else std + eps
+        if denominator == 0:
+            advantages.extend([0.0] * G)
+        else:
+            advantages.extend((reward - group_mean) / denominator for reward in group)
+    return advantages, zero_std / (len(rewards) // G)
 
 
 def clipped_token_loss(ratio: float, adv: float, eps_low: float = 0.2,
@@ -43,7 +73,14 @@ def clipped_token_loss(ratio: float, adv: float, eps_low: float = 0.2,
     # 1. Kiểm tra miền -> ValueError. eps_high None -> dùng eps_low.
     # 2. clipped = clamp(ratio, 1 - eps_low, 1 + eps_high)
     # 3. return -min(ratio * adv, clipped * adv)
-    raise NotImplementedError("TODO CP2: clipped_token_loss")
+    # TODO CP2: clipped_token_loss
+    if eps_high is None:
+        eps_high = eps_low
+    if (not all(_is_finite_number(value) for value in (ratio, adv, eps_low, eps_high))
+            or min(ratio, eps_low, eps_high) < 0):
+        raise ValueError("ratio, advantage hoặc epsilon ngoài miền")
+    clipped = min(max(ratio, 1 - eps_low), 1 + eps_high)
+    return float(-min(ratio * adv, clipped * adv))
 
 
 def aggregate_loss(per_token: list[list[float]], mask: list[list[int]], loss_type: str) -> float:
@@ -63,4 +100,19 @@ def aggregate_loss(per_token: list[list[float]], mask: list[list[int]], loss_typ
     # 2. kept_i = các token loss của completion i có mask = 1
     # 3. grpo: trung bình mỗi completion (rỗng -> 0), rồi trung bình các completion
     #    dapo: tổng mọi token giữ lại / tổng số token giữ lại (0 token -> 0.0)
-    raise NotImplementedError("TODO CP2: aggregate_loss")
+    # TODO CP2: aggregate_loss
+    if (loss_type not in ("grpo", "dapo") or not isinstance(per_token, list)
+            or not isinstance(mask, list) or len(per_token) != len(mask)):
+        raise ValueError("Loss, mask hoặc loss_type không hợp lệ")
+
+    kept = []
+    for losses, flags in zip(per_token, mask, strict=True):
+        if (not isinstance(losses, list) or not isinstance(flags, list) or len(losses) != len(flags)
+                or not all(_is_finite_number(loss) for loss in losses)
+                or not all(type(flag) is int and flag in (0, 1) for flag in flags)):
+            raise ValueError("Mỗi hàng loss và mask phải cùng kích thước, mask chỉ nhận 0 hoặc 1")
+        kept.append([loss for loss, flag in zip(losses, flags, strict=True) if flag])
+
+    if loss_type == "grpo":
+        return float(mean(mean(row) if row else 0.0 for row in kept)) if kept else 0.0
+    return float(mean(chain.from_iterable(kept))) if any(kept) else 0.0
