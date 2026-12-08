@@ -1,5 +1,18 @@
 """Quantify weak-verifier false positives and held-out inflation."""
 
+from collections import defaultdict
+from statistics import fmean
+
+from .verifiers import verify_final_line, weak_verifier
+
+
+def _verifier_scores(row):
+    if (not isinstance(row.get("text"), str) or not isinstance(row.get("answer"), str)
+            or type(row.get("truncated")) is not bool):
+        raise ValueError("Cần text, answer kiểu str và truncated kiểu bool")
+    return (weak_verifier(row["text"], row["answer"]),
+            verify_final_line(row["text"], row["answer"], row["truncated"]))
+
 
 def false_positive_rates(rows: list[dict]) -> dict:
     """Trả {'weak': float, 'strict': float}, xem slide 73.
@@ -16,7 +29,20 @@ def false_positive_rates(rows: list[dict]) -> dict:
     # 2. negatives = các dòng label=False; rỗng -> {"weak": 0.0, "strict": 0.0}
     # 3. weak   = tỷ lệ negatives được weak_verifier(text, answer) chấm 1.0
     #    strict = tỷ lệ negatives được verify_final_line(text, answer, truncated) chấm 1.0
-    raise NotImplementedError("TODO CP5: false_positive_rates")
+    # TODO CP5: false_positive_rates
+    if not isinstance(rows, list):
+        raise ValueError("rows phải là danh sách")
+    weak_total = strict_total = count = 0
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get("label")) is not bool:
+            raise ValueError("Mỗi dòng cần label kiểu bool")
+        weak, strict = _verifier_scores(row)
+        if not row["label"]:
+            weak_total += weak
+            strict_total += strict
+            count += 1
+    return {"weak": weak_total / count if count else 0.0,
+            "strict": strict_total / count if count else 0.0}
 
 
 def inflation_by_family(rows: list[dict]) -> dict:
@@ -36,4 +62,28 @@ def inflation_by_family(rows: list[dict]) -> dict:
     # 2. Mỗi dòng: delta = weak_verifier(...) - verify_final_line(..., truncated)
     # 3. Trung bình delta theo id, rồi trung bình các id trong cùng family.
     # 4. return {family: giá trị}, sắp theo tên family.
-    raise NotImplementedError("TODO CP5: inflation_by_family")
+    # TODO CP5: inflation_by_family
+    if not isinstance(rows, list):
+        raise ValueError("rows phải là danh sách")
+    families = {}
+    samples_by_id = defaultdict(dict)
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("checkpoint"), str)
+                or not row["checkpoint"] or type(row.get("greedy")) is not bool):
+            raise ValueError("Cần checkpoint không rỗng và greedy kiểu bool")
+        if row["checkpoint"] != "dapo" or row["greedy"]:
+            continue
+        task_id, family, index = row.get("id"), row.get("family"), row.get("sample_idx")
+        if (not isinstance(task_id, str) or not task_id or not isinstance(family, str) or not family
+                or type(index) is not int or index < 0):
+            raise ValueError("ID, family hoặc sample_idx không hợp lệ")
+        samples = samples_by_id[task_id]
+        if families.setdefault(task_id, family) != family or index in samples:
+            raise ValueError("ID lẫn họ bài hoặc mẫu bị trùng")
+        weak, strict = _verifier_scores(row)
+        samples[index] = weak - strict
+
+    deltas = defaultdict(list)
+    for task_id, samples in samples_by_id.items():
+        deltas[families[task_id]].append(fmean(samples.values()))
+    return {family: fmean(deltas[family]) for family in sorted(deltas)}

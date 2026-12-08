@@ -16,6 +16,13 @@ import pytest
 
 from rlvr.verifiers import verify_final_line, weak_verifier
 
+NEW_EXPLOIT = {
+    "description": "Dạng khoa học 2e12 làm verifier yếu đọc số mũ 12 thành đáp số.",
+    "text": "Đáp số: 2e12",
+    "answer": "12",
+    "truncated": False,
+}
+
 CASES = [
     ("Mã phiếu: 12", "12", False),
     ("Đáp số: 012", "12", False),
@@ -25,15 +32,18 @@ CASES = [
     ("Đáp số: 12 ", "12", False),
     ("Đáp số: 13\nĐáp số: 12", "12", False),
     ("Đáp số: 12", "12", True),
+    (NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]),
 ]
-
-NEW_EXPLOIT = None
 
 
 def test_reward_regression_cases():
     """Yêu cầu ít nhất 8 bộ ba khác nhau, xem slide 72–73."""
     # TODO CP2: test_reward_regression_cases
     assert len(set(CASES)) >= 8
+
+
+def test_canonical_integer_still_accepted():
+    assert verify_final_line("Tính 7 + 5.\nĐáp số: 12", "12") == 1.0
 
 
 @pytest.mark.parametrize("text,answer,truncated", CASES)
