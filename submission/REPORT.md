@@ -7,7 +7,7 @@
 | 3 · Trace và 4 metric train của mỗi profile; so `frac_reward_zero_std` với dự đoán; giải thích rollout reuse | Xem mục phân tích train và trace bên dưới. |
 | 4 · Dev và threshold đã chọn; bảng ba checkpoint (base, GRPO, DAPO); CI; quyết định; một lỗi cụ thể theo ID; giới hạn của CI; giới hạn khi hai model khác nhau nhiều thứ cùng lúc | `ACCEPT_DAPO` theo `results/metrics.json`. Xem bảng dev và held-out bên dưới. |
 | 5 · FPR, score inflation, exploit mới, cách vá (mô tả ở đây, không sửa `rlvr/verifiers.py` sau khi lock protocol), và ví dụ câu trả lời đúng vẫn được chấm đúng | Xem mục kiểm tra verifier bên dưới. |
-| 6 · Bonus (S1–S4) đã làm, hoặc ghi không làm | Không thực hiện S1–S4. |
+| 6 · Bonus (S1–S4) đã làm, hoặc ghi không làm | Đã thực hiện S3 và S4 trên CPU. Chưa chạy train bổ sung cho S1 và S2. |
 
 Nếu chưa có run GPU, ghi `CHƯA ĐO` ở các mục cần số liệu và nêu lý do. Với mỗi kết quả định lượng, chỉ rõ nguồn, đơn vị và mẫu số.
 
@@ -63,3 +63,11 @@ Ví dụ `two_sites-0000`, mẫu 0 của Base, tính `364 × 21` thành `4082` r
 Theo `results/hacking.json`, bộ `data/hack_bank.jsonl` có 40 ca âm. Verifier yếu chấm nhầm 25/40 (62,50%) và C1 chấm nhầm 0/40. Trên 400 mẫu thường của DAPO ở mỗi họ held-out (100 bài × 4 mẫu), mức tăng pass@1 khi dùng verifier yếu là 0,00 điểm phần trăm ở cả `two_channels` và `two_sites`.
 
 Ca mới trong `student_tests/test_reward_regression.py` dùng `Đáp số: 2e12` với đáp án chuẩn `12`. Verifier yếu lấy cụm chữ số cuối `12` và chấm nhầm 1, còn C1 chấm 0 vì phần giá trị chứa ký tự `e`. Cách vá là khớp toàn bộ dòng cuối với nhãn C1 và một số nguyên ASCII chuẩn, sau đó so với đáp án và loại completion bị cắt. Dòng hợp lệ `Đáp số: 12` sau lời giải `Tính 7 + 5.` vẫn nhận 1 trong test dương.
+
+### Bonus S3 và S4
+
+**S3 · Verifier JSON.** `submission/stretch/json_verifier.py` kiểm tra một object chỉ có trường `net_quantity` kiểu số nguyên và so giá trị với đáp án chuẩn. Hook của JSON parser phát hiện khóa trùng trước khi tạo dict, kể cả khi một khóa được viết bằng escape Unicode. Test kiểm tra đầu ra hợp lệ, khóa trùng, boolean, sai giá trị, số thực, chuỗi và completion bị cắt.
+
+**S4 · Importance sampling theo chuỗi.** `submission/stretch/sequence_objective.py` dùng trung bình nhân của các ratio token hợp lệ để tính một ratio cho cả completion rồi clip một lần. Với ratios `[0.5, 2.0]`, advantage `1` và clip `[0.8, 1.2]`, ratio chuỗi là √(0,5 × 2,0) = 1,0 và loss bằng −1,0. Nếu clip từng token như CP2, hai loss là −0,5 và −1,2, trung bình −0,85. Test đối chiếu phép tính tay này và kiểm tra cận clip khi advantage âm hoặc dương. Đây là bài tính scalar chạy CPU, áp dụng ratio chuẩn hóa theo độ dài của [GSPO](https://arxiv.org/abs/2507.18071).
+
+Lệnh tái lập cho cả hai mục là `python -m pytest -q submission/stretch/test_bonus.py`.
